@@ -1,0 +1,2 @@
+Model,MAE,RMSE,R2 Score
+Dummy Regressor Baseline,12.5,14.430869728489936,-5.381258993963911e-09

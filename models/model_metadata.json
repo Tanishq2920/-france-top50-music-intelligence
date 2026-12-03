@@ -1,0 +1,15 @@
+{
+    "project": "Atlantic France Top 50 Analysis",
+    "target": "position",
+    "best_model": "Extra Trees",
+    "primary_experiment": "Without Popularity",
+    "training_records": 22199,
+    "testing_records": 5550,
+    "training_start": "2024-05-18",
+    "training_end": "2025-08-07",
+    "testing_start": "2025-08-08",
+    "testing_end": "2025-11-27",
+    "MAE": 12.06600199840205,
+    "RMSE": 16.014647900855685,
+    "R2": -0.2315435648901869
+}

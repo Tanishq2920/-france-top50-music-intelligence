@@ -1,0 +1,32 @@
+{
+    "project": "Atlantic France Top 50",
+    "target": "Historical playlist position",
+    "selected_model": "Gradient Boosting",
+    "features": [
+        "duration_minutes",
+        "album_type",
+        "total_tracks",
+        "is_explicit",
+        "year",
+        "month",
+        "day_of_week",
+        "song_previous_position",
+        "song_avg_position",
+        "song_best_position",
+        "song_previous_appearances",
+        "artist_avg_position",
+        "artist_previous_appearances",
+        "artist_previous_popularity"
+    ],
+    "training_records": 19399,
+    "validation_records": 4150,
+    "test_records": 4200,
+    "test_MAE": 3.616435843328947,
+    "test_RMSE": 5.497324229263766,
+    "test_R2": 0.8548831996079209,
+    "baseline_test_MAE": 12.500000000000002,
+    "training_start": "2024-05-18",
+    "training_end": "2025-06-11",
+    "test_start": "2025-09-05",
+    "test_end": "2025-11-27"
+}
