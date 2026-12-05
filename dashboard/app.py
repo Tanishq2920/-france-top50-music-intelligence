@@ -9,6 +9,17 @@ import plotly.express as px
 import plotly.graph_objects as go
 
 from pathlib import Path
+import sys
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.recommendation_engine import (
+    generate_recommendations,
+    get_feature_analysis
+)
 
 
 # ============================================================
@@ -58,11 +69,16 @@ h1, h2, h3 {
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-DATA_PATH = (
-    PROJECT_ROOT /
-    "data" /
-    "processed" /
-    "final_cleaned_data.csv"
+# Prefer the current processed dataset. Fall back to the alternate filename
+# if the preferred file is not present.
+DATA_CANDIDATES = [
+    PROJECT_ROOT / "data" / "processed" / "cleaned_data.csv",
+    PROJECT_ROOT / "data" / "processed" / "final_cleaned_data.csv",
+]
+
+DATA_PATH = next(
+    (path for path in DATA_CANDIDATES if path.exists()),
+    DATA_CANDIDATES[0]
 )
 
 @st.cache_data
@@ -70,29 +86,76 @@ def load_data():
 
     data = pd.read_csv(DATA_PATH)
 
-    data["date"] = pd.to_datetime(data["date"])
+    required_columns = [
+        "date", "position", "song", "artist", "popularity",
+        "duration_ms", "album_type", "total_tracks", "is_explicit"
+    ]
+    missing_columns = [
+        column for column in required_columns
+        if column not in data.columns
+    ]
+    if missing_columns:
+        raise ValueError(
+            "Dataset is missing required columns: "
+            + ", ".join(missing_columns)
+        )
 
-    data["is_explicit"] = (
-        data["is_explicit"].astype(bool)
-    )
+    data["date"] = pd.to_datetime(data["date"], errors="coerce")
+    data["position"] = pd.to_numeric(data["position"], errors="coerce")
+    data["popularity"] = pd.to_numeric(data["popularity"], errors="coerce")
+    data["duration_ms"] = pd.to_numeric(data["duration_ms"], errors="coerce")
+    data["total_tracks"] = pd.to_numeric(data["total_tracks"], errors="coerce")
+
+    # Correctly parse CSV booleans, including text values such as "False".
+    if data["is_explicit"].dtype != bool:
+        explicit_values = (
+            data["is_explicit"]
+            .astype(str)
+            .str.strip()
+            .str.lower()
+        )
+        data["is_explicit"] = explicit_values.isin(
+            ["true", "1", "yes", "y"]
+        )
 
     if "duration_minutes" not in data.columns:
-        data["duration_minutes"] = (
-            data["duration_ms"] / 60000
+        data["duration_minutes"] = data["duration_ms"] / 60000
+    else:
+        data["duration_minutes"] = pd.to_numeric(
+            data["duration_minutes"], errors="coerce"
         )
 
-    if "year_month" not in data.columns:
-        data["year_month"] = (
-            data["date"].dt.to_period("M").astype(str)
-        )
+    # Use the project's stated duration boundaries:
+    # Short < 3 min, Medium 3–4 min (inclusive), Long > 4 min.
+    data["duration_category"] = np.select(
+        [
+            data["duration_minutes"] < 3,
+            data["duration_minutes"].between(3, 4, inclusive="both"),
+            data["duration_minutes"] > 4
+        ],
+        ["Short", "Medium", "Long"],
+        default="Unknown"
+    )
+
+    data["year_month"] = data["date"].dt.to_period("M").astype(str)
+
+    # Remove rows that cannot be plotted or grouped reliably.
+    data = data.dropna(
+        subset=["date", "position", "song", "artist", "duration_minutes"]
+    ).copy()
+
+    data["position"] = data["position"].astype(int)
 
     return data
 
 
 if not DATA_PATH.exists():
 
+    expected_paths = "\\n".join(str(path) for path in DATA_CANDIDATES)
     st.error(
-        f"Dataset not found: {DATA_PATH}"
+        "Dataset not found. Place cleaned_data.csv or "
+        "final_cleaned_data.csv inside data/processed/.\\n\\n"
+        f"Checked paths:\\n{expected_paths}"
     )
 
     st.stop()
@@ -156,15 +219,14 @@ selected_content = st.sidebar.multiselect(
     default=content_options
 )
 
-if "Explicit" not in selected_content:
-    filtered_df = filtered_df[
-        filtered_df["is_explicit"] == False
-    ]
+content_labels = filtered_df["is_explicit"].map({
+    True: "Explicit",
+    False: "Clean"
+})
 
-if "Clean" not in selected_content:
-    filtered_df = filtered_df[
-        filtered_df["is_explicit"] == True
-    ]
+filtered_df = filtered_df[
+    content_labels.isin(selected_content)
+].copy()
 
 
 if filtered_df.empty:
@@ -673,7 +735,99 @@ st.download_button(
     file_name="france_top50_filtered.csv",
     mime="text/csv"
 )
+# ==========================================
+# MUSIC RELEASE INTELLIGENCE
+# ==========================================
 
+st.markdown("---")
+
+st.header("🎯 Music Release Intelligence")
+
+st.write(
+    "Explore historical characteristics of songs "
+    "appearing in different France Top 50 rank groups."
+)
+
+st.info(
+    "These recommendations describe historical playlist "
+    "associations. They do not guarantee future chart performance."
+)
+
+# Rank selector
+
+selected_tier = st.selectbox(
+    "Select Target Ranking Category",
+    [
+        "Top 10",
+        "Ranks 11-25",
+        "Ranks 26-50"
+    ]
+)
+
+# Generate recommendations
+
+recommendations = generate_recommendations(
+    filtered_df,
+    selected_tier
+)
+
+if not recommendations.empty:
+
+    st.subheader(
+        f"Recommendations for {selected_tier}"
+    )
+
+    for _, row in recommendations.iterrows():
+
+        with st.container(border=True):
+
+            col1, col2 = st.columns([2, 3])
+
+            with col1:
+                st.markdown(
+                    f"### {row['Feature']}"
+                )
+
+            with col2:
+                st.markdown(
+                    f"### {row['Recommendation']}"
+                )
+
+            st.caption(
+                f"Target share: {row['Target Share']} | "
+                f"Overall share: {row['Overall Share']} | "
+                f"Share lift: {row['Share Lift']}"
+            )
+
+            st.caption(
+                f"Unique songs in target group: "
+                f"{row['Unique Songs']}"
+            )
+
+    # Detailed analysis
+
+    st.markdown("---")
+
+    st.subheader("Detailed Historical Comparison")
+
+    comparison = get_feature_analysis(
+        filtered_df,
+        selected_tier
+    )
+
+    if not comparison.empty:
+
+        st.dataframe(
+            comparison,
+            use_container_width=True,
+            hide_index=True
+        )
+
+else:
+
+    st.warning(
+        "Insufficient data to generate recommendations."
+    )
 
 # ============================================================
 # 16. FOOTER
